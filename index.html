@@ -14,7 +14,12 @@
       <input id="username" name="username" autocomplete="username" required>
       <label for="password">비밀번호</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <div id="confirmation" hidden>
+        <label for="password-confirm">비밀번호 확인</label>
+        <input id="password-confirm" type="password" autocomplete="new-password" disabled>
+      </div>
       <button id="submit" type="submit" disabled>로그인</button>
+      <button class="secondary" id="switch-mode" type="button" disabled>회원가입</button>
     </form>
     <section id="account" hidden aria-label="계정">
       <p id="account-message"></p>

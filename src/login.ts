@@ -131,6 +131,8 @@ export interface GuestOptions extends RecipeOptions {
 
 /** Options for `username()`. */
 export interface UsernameOptions extends RecipeOptions {
+  /** Restrict the flow to signing in or creating an account. Omit for the original combined flow. */
+  readonly mode?: 'login' | 'signup'
   /**
    * The grant key your game server got for creating a username account.
    * Pass one on every call when your game server can issue it.
@@ -791,7 +793,8 @@ export function createLogin(axyl: LoginClient, { clientId, appleRelayUri }: Logi
       ),
 
     /**
-     * Signs in with a username and password, and creates the account when there is none yet.
+     * Signs in with a username and password, and by default creates the account when there is none yet.
+     * Set `mode` to `login` or `signup` to use a single operation.
      * Pass `password` exactly as the player typed it. The SDK hashes it with SHA-256 before sending.
      * Hashing it in the game as well makes every sign-in fail.
      * Never store or log the password.
@@ -819,8 +822,8 @@ export function createLogin(axyl: LoginClient, { clientId, appleRelayUri }: Logi
     username: (username: string, password: string, options?: UsernameOptions) =>
       once(
         {
-          key: `username:${String(username)}`,
-          first: 'logIn',
+          key: `username:${options?.mode ?? 'combined'}:${String(username)}`,
+          first: options?.mode === 'signup' ? 'signUp' : 'logIn',
           options,
           // Only strings go in, so a wrong type reaches the input check below instead of throwing here.
           secret: JSON.stringify([
@@ -833,21 +836,23 @@ export function createLogin(axyl: LoginClient, { clientId, appleRelayUri }: Logi
           if (typeof password !== 'string' || password === '') {
             return fail('InvalidArgument', 'Enter a password.', 'validate')
           }
-          // One device key goes with both the sign-in and the sign-up.
           const deviceKey = axyl.auth.deviceKey()
-          const pkce = await axyl.auth.newPkce()
-          const r = await axyl.auth.loginUsername(
-            { body: { username, password, ...pkceBody(pkce, deviceKey) } },
-            callOptions(signal),
-          )
-          if (r.kind === 'success') {
-            const done = await finishSignedIn(r.data, pkce.verifier, signal, at)
-            return done.kind === 'success' ? { ...done, isNewAccount: false } : done
+          let refusedLogin: LoginResult<UsernameSignedIn> | undefined
+          if (options?.mode !== 'signup') {
+            const pkce = await axyl.auth.newPkce()
+            const result = await axyl.auth.loginUsername(
+              { body: { username, password, ...pkceBody(pkce, deviceKey) } },
+              callOptions(signal),
+            )
+            if (result.kind === 'success') {
+              const done = await finishSignedIn(result.data, pkce.verifier, signal, at)
+              return done.kind === 'success' ? { ...done, isNewAccount: false } : done
+            }
+            refusedLogin = toLoginResult(result, 'logIn')
+            if (options?.mode === 'login' || result.kind !== 'outcome' || result.code !== 'username_verify_failed') {
+              return refusedLogin
+            }
           }
-          if (r.kind !== 'outcome' || r.code !== 'username_verify_failed') {
-            return toLoginResult(r, at.step)
-          }
-          // The refused sign-in already sent its challenge, so the sign-up makes a new pair.
           const created = await axyl.auth.newPkce()
           const givenKey = options?.grantKey
           const grantKey = isFilled(givenKey) ? givenKey : undefined
@@ -863,9 +868,8 @@ export function createLogin(axyl: LoginClient, { clientId, appleRelayUri }: Logi
             },
             callOptions(signal),
           )
-          // The name is taken, so the sign-in failed on the password. Report the sign-in result.
-          if (c.kind === 'outcome' && c.code === 'username_already_exists') {
-            return toLoginResult(r, 'logIn')
+          if (refusedLogin && c.kind === 'outcome' && c.code === 'username_already_exists') {
+            return refusedLogin
           }
           if (c.kind !== 'success') return toLoginResult(c, at.step)
           const done = await finish(c.data, created.verifier, signal, at)

@@ -2,6 +2,7 @@ import { createAxyl } from '@com2usplatform/hiveaxyl'
 import { auth } from '@com2usplatform/hiveaxyl/auth'
 import { token } from '@com2usplatform/hiveaxyl/token'
 import { createLogin, type LoginResult } from './login'
+import { publicConfig } from './public-config'
 import './style.css'
 
 const form = document.querySelector<HTMLFormElement>('#login')!
@@ -38,8 +39,8 @@ function showLogin(message = '') {
 }
 
 function start() {
-  const appId = import.meta.env.VITE_AXYL_APP_ID?.trim()
-  const clientId = import.meta.env.VITE_AXYL_CLIENT_ID?.trim()
+  const appId = import.meta.env.VITE_AXYL_APP_ID?.trim() || publicConfig.appId
+  const clientId = import.meta.env.VITE_AXYL_CLIENT_ID?.trim() || publicConfig.clientId
   if (!appId || !clientId) {
     showLogin('Hive Axyl 앱 설정을 연결하면 로그인할 수 있습니다.')
     return
